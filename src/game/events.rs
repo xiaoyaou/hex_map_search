@@ -69,4 +69,6 @@ pub struct SearchResetEvent;
 pub struct HexClickEvent {
     /// 被点击的六边形坐标
     pub coord: crate::hex::HexCoord,
+    /// 该坐标是否属于城池（中心或区域）
+    pub is_city: bool,
 }

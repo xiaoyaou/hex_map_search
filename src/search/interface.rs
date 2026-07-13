@@ -11,14 +11,15 @@
 //! - `SearchVisualizationState`: 搜索可视化状态，用于渲染搜索过程
 //! - `ExpansionStep`: 单次扩展步骤的数据结构
 
+use bevy::prelude::*;
 use std::collections::HashSet;
 
-use crate::city::system::{City, CityOwner};
+use crate::city::manager::{City, CityOwner};
 use crate::hex::coordinates::HexCoord;
 use crate::map::data::GameMap;
 
 /// 搜索扩展步骤
-/// 
+///
 /// 记录搜索算法中每次扩展操作的详细信息，用于可视化和结果分析。
 #[derive(Clone, Debug)]
 pub struct ExpansionStep {
@@ -33,7 +34,7 @@ pub struct ExpansionStep {
 }
 
 /// 搜索可视化状态
-/// 
+///
 /// 存储搜索算法的当前状态，用于实时渲染搜索过程。
 #[derive(Clone, Debug)]
 pub struct SearchVisualizationState {
@@ -54,9 +55,9 @@ pub struct SearchVisualizationState {
 }
 
 /// 搜索算法接口（可插拔设计）
-/// 
+///
 /// 定义搜索算法的统一接口，所有搜索实现都必须实现此 trait。
-/// 
+///
 /// 设计要求：
 /// - 实现 `Send + Sync` 以便在多线程环境中使用
 /// - 支持单步执行和自动执行
@@ -65,38 +66,38 @@ pub struct SearchVisualizationState {
 pub trait SearchAlgorithm: Send + Sync {
     /// 获取算法名称（用于 UI 显示）
     fn name(&self) -> &str;
-    
+
     /// 获取算法描述（用于 UI 显示）
     fn description(&self) -> &str;
-    
+
     /// 执行一次搜索步骤
-    /// 
+    ///
     /// 返回值：Some(ExpansionStep) 表示成功执行一步，None 表示搜索已完成或失败。
     fn step(&mut self) -> Option<ExpansionStep>;
-    
+
     /// 检查搜索是否已完成（成功或失败）
     fn is_complete(&self) -> bool;
-    
+
     /// 检查搜索是否成功（玩家城池与敌方城池连通）
     fn is_success(&self) -> bool;
-    
+
     /// 获取当前的可视化状态
     fn visualization_state(&self) -> SearchVisualizationState;
-    
+
     /// 获取搜索结果（如果成功）
-    /// 
+    ///
     /// 返回值：Some((扩展步骤列表, 总成本)) 表示成功，None 表示失败。
     fn get_result(&self) -> Option<(Vec<ExpansionStep>, u32)>;
-    
+
     /// 获取所有城池数据的引用
     fn get_cities(&self) -> &[City];
-    
+
     /// 重置搜索状态（从头开始）
     fn reset(&mut self);
 }
 
 /// 搜索算法配置
-/// 
+///
 /// 存储初始化搜索算法所需的所有参数。
 /// 所有搜索算法都使用统一的配置接口，便于工厂函数创建。
 pub struct SearchAlgorithmConfig {
@@ -111,7 +112,7 @@ pub struct SearchAlgorithmConfig {
 }
 
 /// 算法类型枚举（用于 UI 选择和工厂函数匹配）
-/// 
+///
 /// 新增算法时，只需在此枚举中添加新成员，并在工厂函数中实现对应的创建逻辑。
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum AlgorithmType {
@@ -135,36 +136,57 @@ pub fn get_algorithm_name(algo_type: AlgorithmType) -> &'static str {
 /// 获取算法类型的描述（用于 UI 显示）
 pub fn get_algorithm_description(algo_type: AlgorithmType) -> &'static str {
     match algo_type {
-        AlgorithmType::MultiSourceGreedy => "从玩家城池同时扩展，选择成本最低的方向。贪心策略，速度快但不一定找到最优解。",
+        AlgorithmType::MultiSourceGreedy => {
+            "从玩家城池同时扩展，选择成本最低的方向。贪心策略，速度快但不一定找到最优解。"
+        }
     }
 }
 
 /// 搜索算法工厂函数
-/// 
+///
 /// 根据算法类型创建对应的搜索算法实例，实现算法的可插拔性。
-/// 
+///
 /// 参数：
 /// - algo_type: 算法类型
 /// - config: 搜索算法配置
-/// 
+///
 /// 返回值：成功返回 Box<dyn SearchAlgorithm>，失败返回 None。
 pub fn create_search_algorithm(
     algo_type: AlgorithmType,
     config: SearchAlgorithmConfig,
 ) -> Option<Box<dyn SearchAlgorithm>> {
     match algo_type {
-        AlgorithmType::MultiSourceGreedy => {
-            Some(Box::new(crate::search::algorithm::MultiSourceGreedySearch::new(config)))
-        }
+        AlgorithmType::MultiSourceGreedy => Some(Box::new(
+            crate::search::algorithm::MultiSourceGreedySearch::new(config),
+        )),
     }
 }
 
 /// 从城池列表中筛选出所有玩家城池的 ID
 pub fn find_all_player_cities(cities: &[City]) -> Vec<u32> {
-    cities.iter().filter(|c| c.owner == CityOwner::Player).map(|c| c.id).collect()
+    cities
+        .iter()
+        .filter(|c| c.owner == CityOwner::Player)
+        .map(|c| c.id)
+        .collect()
 }
 
 /// 从城池列表中筛选出所有敌方城池的 ID
 pub fn find_all_enemy_cities(cities: &[City]) -> Vec<u32> {
-    cities.iter().filter(|c| c.owner == CityOwner::Enemy).map(|c| c.id).collect()
+    cities
+        .iter()
+        .filter(|c| c.owner == CityOwner::Enemy)
+        .map(|c| c.id)
+        .collect()
+}
+
+/// 搜索资源 - 管理搜索算法状态
+#[derive(Resource, Default)]
+pub struct SearchResource {
+    /// 当前搜索算法实例（可插拔）
+    pub search: Option<Box<dyn SearchAlgorithm>>,
+    /// 是否启用自动搜索
+    pub auto_search: bool,
+    /// 上次搜索步骤的时间戳
+    pub last_step_time: f32,
 }

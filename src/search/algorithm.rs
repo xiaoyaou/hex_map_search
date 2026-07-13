@@ -12,7 +12,7 @@
 
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
-use crate::city::system::{City, CityOwner};
+use crate::city::manager::City;
 use crate::hex::coordinates::HexCoord;
 use crate::map::data::GameMap;
 use super::interface::{ExpansionStep, SearchAlgorithm, SearchAlgorithmConfig, SearchVisualizationState};
@@ -357,11 +357,10 @@ impl MultiSourceGreedySearch {
         let target_city = self.cities.iter().find(|c| c.id == self.target_city_id).unwrap();
 
         for start_id in &self.start_city_ids {
-            if let Some(start_city) = self.cities.iter().find(|c| c.id == *start_id) {
-                if start_city.is_adjacent(target_city) {
+            if let Some(start_city) = self.cities.iter().find(|c| c.id == *start_id)
+                && start_city.is_adjacent(target_city) {
                     return true;
                 }
-            }
         }
 
         false

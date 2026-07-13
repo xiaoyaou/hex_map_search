@@ -12,6 +12,19 @@ use bevy::{prelude::*, render::mesh::Indices};
 
 use crate::hex::HexCoord;
 
+/// 城池高亮类型枚举
+#[derive(Component, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HighlightType {
+    StartCity,
+    TargetCity,
+}
+
+/// 六边形实体组件 - 将游戏实体与六边形坐标关联
+#[derive(Component)]
+pub struct HexEntity {
+    pub coord: HexCoord,
+}
+
 /// 创建六边形填充网格
 /// 
 /// **网格结构**：

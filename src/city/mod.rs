@@ -4,7 +4,8 @@
 //!
 //! ## 子模块
 //! - `system`: 城池系统实现
+//! - `systems`: 城池系统函数
 
-pub mod system;
+pub mod manager;
+pub mod systems;
 
-pub use system::*;

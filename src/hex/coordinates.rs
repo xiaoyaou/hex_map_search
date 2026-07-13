@@ -99,7 +99,7 @@ impl HexCoord {
 
         let mut rq = q.round();
         let mut rr = r.round();
-        let mut rs = s.round();
+        let rs = s.round();
 
         let q_diff = (rq - q).abs();
         let r_diff = (rr - r).abs();
@@ -109,8 +109,6 @@ impl HexCoord {
             rq = -rr - rs;
         } else if r_diff > s_diff {
             rr = -rq - rs;
-        } else {
-            rs = -rq - rr;
         }
 
         Self::new(rq as i32, rr as i32)
