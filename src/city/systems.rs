@@ -3,27 +3,27 @@
 //! 实现城池的交互和管理系统函数。
 
 use bevy::prelude::*;
-use bevy::sprite_render::ColorMaterial;
 
 use crate::city::manager::{CityManagerResource, CityOwner};
 use crate::game::state::AppState;
 use crate::hex::coordinates::HexCoord;
 use crate::map::data::{CellType, GameMapResource};
 use crate::render::hex_mesh::HexEntity;
+use crate::render::materials::SharedMaterials;
 use crate::render::systems::{update_cells_render, update_single_cell_render};
 use crate::ui::systems::{DrawMode, UiState};
 
 pub fn handle_hex_click(
     mut reader: MessageReader<crate::game::events::HexClickEvent>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
     app_state: Res<AppState>,
     mut ui_state: ResMut<UiState>,
     mut map_resource: ResMut<GameMapResource>,
     mut city_manager_resource: ResMut<CityManagerResource>,
-    query: Query<(
+    mut query: Query<(
         &HexEntity,
-        &bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
+        &mut bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
     )>,
+    shared_materials: Res<SharedMaterials>,
 ) {
     if !app_state.is_drawing_mode() {
         return;
@@ -57,11 +57,11 @@ pub fn handle_hex_click(
                         .set_cell_type(&event.coord, CellType::CityCenter);
                     map_resource.map.set_city_id(&event.coord, Some(city_id));
                     update_single_cell_render(
-                        &query,
-                        &mut materials,
+                        &mut query,
                         &event.coord,
                         &map_resource.map,
                         &city_manager_resource.manager,
+                        &shared_materials,
                     );
                 } else {
                     warn!("添加玩家城池失败(距离不足): coord={:?}", event.coord);
@@ -79,11 +79,11 @@ pub fn handle_hex_click(
                         .set_cell_type(&event.coord, CellType::CityCenter);
                     map_resource.map.set_city_id(&event.coord, Some(city_id));
                     update_single_cell_render(
-                        &query,
-                        &mut materials,
+                        &mut query,
                         &event.coord,
                         &map_resource.map,
                         &city_manager_resource.manager,
+                        &shared_materials,
                     );
                 } else {
                     warn!("添加敌方城池失败(距离不足): coord={:?}", event.coord);
@@ -94,11 +94,11 @@ pub fn handle_hex_click(
                     info!("添加山脉: coord={:?}", event.coord);
                     map_resource.map.set_mountain(&event.coord, true);
                     update_single_cell_render(
-                        &query,
-                        &mut materials,
+                        &mut query,
                         &event.coord,
                         &map_resource.map,
                         &city_manager_resource.manager,
+                        &shared_materials,
                     );
                 } else {
                     warn!("无法在城池中心添加山脉: coord={:?}", event.coord);
@@ -120,11 +120,11 @@ pub fn handle_hex_click(
                                 .set_cell_type(&event.coord, CellType::CityArea);
                             map_resource.map.set_city_id(&event.coord, Some(city_id));
                             update_single_cell_render(
-                                &query,
-                                &mut materials,
+                                &mut query,
                                 &event.coord,
                                 &map_resource.map,
                                 &city_manager_resource.manager,
+                                &shared_materials,
                             );
                         } else {
                             warn!(
@@ -142,11 +142,11 @@ pub fn handle_hex_click(
                 city_manager_resource.manager.remove_area_cell(&event.coord);
                 map_resource.map.reset_cell(&event.coord);
                 update_single_cell_render(
-                    &query,
-                    &mut materials,
+                    &mut query,
                     &event.coord,
                     &map_resource.map,
                     &city_manager_resource.manager,
+                    &shared_materials,
                 );
             }
         }
@@ -155,13 +155,13 @@ pub fn handle_hex_click(
 
 pub fn handle_delete_city(
     mut reader: MessageReader<crate::game::events::DeleteCityEvent>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
     mut city_manager_resource: ResMut<CityManagerResource>,
     mut map_resource: ResMut<GameMapResource>,
-    query: Query<(
+    mut query: Query<(
         &HexEntity,
-        &bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
+        &mut bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
     )>,
+    shared_materials: Res<SharedMaterials>,
 ) {
     for event in reader.read() {
         info!("删除城池: city_id={}", event.city_id);
@@ -175,11 +175,11 @@ pub fn handle_delete_city(
             map_resource.map.reset_cell(coord);
         }
         update_cells_render(
-            &query,
-            &mut materials,
+            &mut query,
             &area_coords,
             &map_resource.map,
             &city_manager_resource.manager,
+            &shared_materials,
         );
     }
 }

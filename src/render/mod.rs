@@ -9,5 +9,6 @@
 
 pub mod colors;
 pub mod hex_mesh;
+pub mod materials;
 pub mod systems;
 

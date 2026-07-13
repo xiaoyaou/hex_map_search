@@ -10,12 +10,9 @@ use crate::city::manager::{CityManager, CityOwner};
 use crate::game::state::AppState;
 use crate::hex::coordinates::HexCoord;
 use crate::map::data::{CellType, GameMap};
-use crate::render::colors::{
-    COLOR_EMPTY, COLOR_ENEMY_CITY_AREA, COLOR_ENEMY_CITY_CENTER, COLOR_EXPANDED, COLOR_FRONTIER,
-    COLOR_MOUNTAIN, COLOR_OUTLINE, COLOR_PATH, COLOR_PLAYER_CITY_AREA, COLOR_PLAYER_CITY_CENTER,
-    COLOR_START_CITY, COLOR_TARGET_CITY, COLOR_VISITED,
-};
+use crate::render::colors::{COLOR_OUTLINE, COLOR_START_CITY, COLOR_TARGET_CITY};
 use crate::render::hex_mesh::{HexEntity, HighlightType, create_hex_mesh, create_hex_outline_mesh};
+use crate::render::materials::SharedMaterials;
 use crate::search::interface::SearchVisualizationState;
 use crate::ui::systems::UiState;
 
@@ -30,6 +27,7 @@ pub fn render_map(
     commands: &mut Commands,
     meshes: &mut ResMut<Assets<Mesh>>,
     materials: &mut ResMut<Assets<ColorMaterial>>,
+    shared_materials: &SharedMaterials,
     _map: &GameMap,
     grid: &crate::hex::coordinates::HexGrid,
     hex_size: f32,
@@ -43,7 +41,7 @@ pub fn render_map(
 
         commands.spawn((
             Mesh2d(hex_mesh.clone()),
-            bevy::sprite_render::MeshMaterial2d(materials.add(ColorMaterial::from(COLOR_EMPTY))),
+            bevy::sprite_render::MeshMaterial2d(shared_materials.empty.clone()),
             Transform::from_xyz(x, y, 0.0),
             HexEntity { coord: *coord },
         ));
@@ -56,112 +54,105 @@ pub fn render_map(
     }
 }
 
-/// 获取地块颜色 - 根据地块类型和城池归属返回对应的渲染颜色
-///
-/// 颜色映射规则：
-/// - Empty（空白）：COLOR_EMPTY
-/// - Mountain（山脉）：COLOR_MOUNTAIN
-/// - CityCenter（城池中心）：根据所有者返回玩家/敌方城池中心颜色
-/// - CityArea（城池区域）：根据所有者返回玩家/敌方城池区域颜色
-pub fn cell_color(coord: &HexCoord, map: &GameMap, city_manager: &CityManager) -> Color {
+/// 获取地块材质句柄 - 根据地块类型和城池归属返回对应的渲染材质
+pub fn cell_material(
+    coord: &HexCoord,
+    map: &GameMap,
+    city_manager: &CityManager,
+    shared_materials: &SharedMaterials,
+) -> Handle<ColorMaterial> {
     match map.get_cell(coord) {
         Some(cell) => match cell.cell_type {
-            CellType::Empty => COLOR_EMPTY,
-            CellType::Mountain => COLOR_MOUNTAIN,
+            CellType::Empty => shared_materials.empty.clone(),
+            CellType::Mountain => shared_materials.mountain.clone(),
             CellType::CityCenter => {
                 if let Some(city_id) = cell.city_id {
                     if let Some(city) = city_manager.get_city(city_id) {
                         if city.owner == CityOwner::Player {
-                            COLOR_PLAYER_CITY_CENTER
+                            shared_materials.player_city_center.clone()
                         } else {
-                            COLOR_ENEMY_CITY_CENTER
+                            shared_materials.enemy_city_center.clone()
                         }
                     } else {
-                        COLOR_EMPTY
+                        shared_materials.empty.clone()
                     }
                 } else {
-                    COLOR_EMPTY
+                    shared_materials.empty.clone()
                 }
             }
             CellType::CityArea => {
                 if let Some(city_id) = cell.city_id {
                     if let Some(city) = city_manager.get_city(city_id) {
                         if city.owner == CityOwner::Player {
-                            COLOR_PLAYER_CITY_AREA
+                            shared_materials.player_city_area.clone()
                         } else {
-                            COLOR_ENEMY_CITY_AREA
+                            shared_materials.enemy_city_area.clone()
                         }
                     } else {
-                        COLOR_EMPTY
+                        shared_materials.empty.clone()
                     }
                 } else {
-                    COLOR_EMPTY
+                    shared_materials.empty.clone()
                 }
             }
         },
-        None => COLOR_EMPTY,
+        None => shared_materials.empty.clone(),
     }
 }
 
-/// 更新单个地块的渲染颜色 - 性能优化的核心函数
+/// 更新单个地块的渲染材质 - 通过切换材质句柄实现批处理优化
 ///
 /// **性能关键点**：
-/// 1. 使用 `query.iter()` 而非 `iter_mut()`，避免标记 MeshMaterial2d 组件为已更改
-/// 2. 先用 `materials.get()` 读取当前颜色，只有颜色变化时才调用 `get_mut()`
+/// 1. 使用共享材质句柄而非每个实体独立材质
+/// 2. 相同材质的实体可以被 GPU 批处理为单个绘制调用
 /// 3. 找到目标地块后立即返回，不遍历所有实体
 pub fn update_single_cell_render(
-    query: &Query<(
+    query: &mut Query<(
         &HexEntity,
-        &bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
+        &mut bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
     )>,
-    materials: &mut ResMut<Assets<ColorMaterial>>,
     coord: &HexCoord,
     map: &GameMap,
     city_manager: &CityManager,
+    shared_materials: &SharedMaterials,
 ) {
-    for (hex_entity, material_component) in query.iter() {
+    for (hex_entity, mut material_component) in query.iter_mut() {
         if &hex_entity.coord != coord {
             continue;
         }
-        let color = cell_color(coord, map, city_manager);
-        if let Some(material) = materials.get(&material_component.0)
-            && material.color != color
-            && let Some(mut material) = materials.get_mut(&material_component.0)
-        {
-            material.color = color;
+        let target_material = cell_material(coord, map, city_manager, shared_materials);
+        if material_component.0 != target_material {
+            material_component.0 = target_material;
         }
         return;
     }
 }
 
-/// 批量更新多个地块的渲染颜色
+/// 批量更新多个地块的渲染材质
 ///
 /// 使用 HashSet 优化查找，只更新指定的坐标集合。
 /// 适用于删除城池等需要更新多个地块的场景。
 pub fn update_cells_render(
-    query: &Query<(
+    query: &mut Query<(
         &HexEntity,
-        &bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
+        &mut bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
     )>,
-    materials: &mut ResMut<Assets<ColorMaterial>>,
     coords: &[HexCoord],
     map: &GameMap,
     city_manager: &CityManager,
+    shared_materials: &SharedMaterials,
 ) {
     let mut remaining: HashSet<&HexCoord> = coords.iter().collect();
-    for (hex_entity, material_component) in query.iter() {
+    for (hex_entity, mut material_component) in query.iter_mut() {
         if remaining.is_empty() {
             break;
         }
         if !remaining.contains(&hex_entity.coord) {
             continue;
         }
-        let color = cell_color(&hex_entity.coord, map, city_manager);
-        if let Some(material) = materials.get(&material_component.0)
-            && material.color != color
-            && let Some(mut material) = materials.get_mut(&material_component.0)
-        {
-            material.color = color;
+        let target_material = cell_material(&hex_entity.coord, map, city_manager, shared_materials);
+        if material_component.0 != target_material {
+            material_component.0 = target_material;
         }
         remaining.remove(&hex_entity.coord);
     }
@@ -169,63 +160,57 @@ pub fn update_cells_render(
 
 /// 全量更新地图渲染（性能开销大，仅在必要时使用）
 ///
-/// 遍历所有地块并更新颜色，适用于搜索重置等需要恢复完整地图状态的场景。
+/// 遍历所有地块并更新材质，适用于搜索重置等需要恢复完整地图状态的场景。
 /// **注意**：尽可能使用 `update_single_cell_render` 或 `update_cells_render` 替代。
 pub fn update_map_render(
-    query: &Query<(
+    query: &mut Query<(
         &HexEntity,
-        &bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
+        &mut bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
     )>,
-    materials: &mut ResMut<Assets<ColorMaterial>>,
     map: &GameMap,
     city_manager: &CityManager,
+    shared_materials: &SharedMaterials,
 ) {
-    for (hex_entity, material_component) in query.iter() {
-        let color = cell_color(&hex_entity.coord, map, city_manager);
-        if let Some(material) = materials.get(&material_component.0)
-            && material.color != color
-            && let Some(mut material) = materials.get_mut(&material_component.0)
-        {
-            material.color = color;
+    for (hex_entity, mut material_component) in query.iter_mut() {
+        let target_material = cell_material(&hex_entity.coord, map, city_manager, shared_materials);
+        if material_component.0 != target_material {
+            material_component.0 = target_material;
         }
     }
 }
 
 /// 更新搜索过程的渲染状态
 pub fn update_search_render(
-    query: &Query<(
+    query: &mut Query<(
         &HexEntity,
-        &bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
+        &mut bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
     )>,
-    materials: &mut ResMut<Assets<ColorMaterial>>,
     state: &SearchVisualizationState,
     map: &GameMap,
     city_manager: &CityManager,
+    shared_materials: &SharedMaterials,
 ) {
     let expansion_coords: HashSet<&HexCoord> = state.expansions.iter().map(|e| &e.coord).collect();
 
-    for (hex_entity, material_component) in query.iter() {
+    for (hex_entity, mut material_component) in query.iter_mut() {
         let coord = &hex_entity.coord;
 
-        let color = if state.initial_city_coords.contains(coord) {
-            cell_color(coord, map, city_manager)
+        let target_material = if state.initial_city_coords.contains(coord) {
+            cell_material(coord, map, city_manager, shared_materials)
         } else if state.is_complete && expansion_coords.contains(coord) {
-            COLOR_PATH
+            shared_materials.path.clone()
         } else if expansion_coords.contains(coord) {
-            COLOR_EXPANDED
+            shared_materials.expanded.clone()
         } else if state.frontier.contains(coord) {
-            COLOR_FRONTIER
+            shared_materials.frontier.clone()
         } else if state.visited.contains(coord) {
-            COLOR_VISITED
+            shared_materials.visited.clone()
         } else {
-            cell_color(coord, map, city_manager)
+            cell_material(coord, map, city_manager, shared_materials)
         };
 
-        if let Some(material) = materials.get(&material_component.0)
-            && material.color != color
-            && let Some(mut material) = materials.get_mut(&material_component.0)
-        {
-            material.color = color;
+        if material_component.0 != target_material {
+            material_component.0 = target_material;
         }
     }
 }

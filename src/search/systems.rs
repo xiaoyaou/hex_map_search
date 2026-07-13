@@ -3,24 +3,24 @@
 //! 实现搜索算法的执行和状态管理系统。
 
 use bevy::prelude::*;
-use bevy::sprite_render::ColorMaterial;
 
 use crate::render::hex_mesh::HexEntity;
+use crate::render::materials::SharedMaterials;
 use crate::render::systems::{update_map_render, update_search_render};
 use crate::search::interface::SearchResource;
 use crate::ui::systems::UiState;
 
 pub fn handle_search_step(
     mut reader: MessageReader<crate::game::events::SearchStepEvent>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
     mut search_resource: ResMut<SearchResource>,
     mut ui_state: ResMut<UiState>,
     map_resource: Res<crate::map::data::GameMapResource>,
     city_manager_resource: Res<crate::city::manager::CityManagerResource>,
-    query: Query<(
+    mut query: Query<(
         &HexEntity,
-        &bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
+        &mut bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
     )>,
+    shared_materials: Res<SharedMaterials>,
 ) {
     for _ in reader.read() {
         if let Some(search) = &mut search_resource.search
@@ -33,11 +33,11 @@ pub fn handle_search_step(
                 vis_state.expansions.len()
             );
             update_search_render(
-                &query,
-                &mut materials,
+                &mut query,
                 &vis_state,
                 &map_resource.map,
                 &city_manager_resource.manager,
+                &shared_materials,
             );
             ui_state.search_cost = vis_state.total_cost;
 
@@ -57,15 +57,15 @@ pub fn handle_search_step(
 
 pub fn handle_search_auto(
     time: Res<Time>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
     mut search_resource: ResMut<SearchResource>,
     mut ui_state: ResMut<UiState>,
     map_resource: Res<crate::map::data::GameMapResource>,
     city_manager_resource: Res<crate::city::manager::CityManagerResource>,
-    query: Query<(
+    mut query: Query<(
         &HexEntity,
-        &bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
+        &mut bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
     )>,
+    shared_materials: Res<SharedMaterials>,
 ) {
     if !search_resource.auto_search {
         return;
@@ -81,11 +81,11 @@ pub fn handle_search_auto(
             if let Some(_step) = search.step() {
                 let vis_state = search.visualization_state();
                 update_search_render(
-                    &query,
-                    &mut materials,
+                    &mut query,
                     &vis_state,
                     &map_resource.map,
                     &city_manager_resource.manager,
+                    &shared_materials,
                 );
 
                 if search.is_complete() {
@@ -105,15 +105,15 @@ pub fn handle_search_auto(
 
 pub fn handle_search_reset(
     mut reader: MessageReader<crate::game::events::SearchResetEvent>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
     mut search_resource: ResMut<SearchResource>,
     mut ui_state: ResMut<UiState>,
     map_resource: Res<crate::map::data::GameMapResource>,
     city_manager_resource: Res<crate::city::manager::CityManagerResource>,
-    query: Query<(
+    mut query: Query<(
         &HexEntity,
-        &bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
+        &mut bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
     )>,
+    shared_materials: Res<SharedMaterials>,
 ) {
     for _ in reader.read() {
         info!("重置搜索");
@@ -126,10 +126,10 @@ pub fn handle_search_reset(
         ui_state.search_success = false;
 
         update_map_render(
-            &query,
-            &mut materials,
+            &mut query,
             &map_resource.map,
             &city_manager_resource.manager,
+            &shared_materials,
         );
     }
 }

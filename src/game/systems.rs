@@ -13,6 +13,7 @@ use crate::game::state::{AppState, GameMode};
 use crate::hex::coordinates::HexGrid;
 use crate::map::data::{CitySaveData, GameMap, GameMapResource, SaveData};
 use crate::render::hex_mesh::HexEntity;
+use crate::render::materials::SharedMaterials;
 use crate::render::systems::render_map;
 use crate::search::interface::{
     SearchAlgorithmConfig, SearchResource, create_search_algorithm, get_algorithm_name,
@@ -37,12 +38,16 @@ pub fn setup(
         manager: city_manager,
     });
 
+    let shared_materials = SharedMaterials::init(&mut materials);
+    commands.insert_resource(shared_materials.clone());
+
     commands.spawn(Camera2d);
 
     render_map(
         &mut commands,
         &mut meshes,
         &mut materials,
+        &shared_materials,
         &map,
         &grid,
         app_state.hex_size(),
@@ -173,6 +178,7 @@ pub fn handle_load_map(
     mut map_resource: ResMut<GameMapResource>,
     mut city_manager_resource: ResMut<CityManagerResource>,
     hex_query: Query<Entity, With<HexEntity>>,
+    shared_materials: Res<SharedMaterials>,
 ) {
     for _ in reader.read() {
         if let Ok(json) = fs::read_to_string("map_save.json") {
@@ -216,6 +222,7 @@ pub fn handle_load_map(
                     &mut commands,
                     &mut meshes,
                     &mut materials,
+                    &shared_materials,
                     &map_resource.map,
                     &map_resource.grid,
                     app_state.hex_size(),

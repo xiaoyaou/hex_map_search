@@ -112,7 +112,6 @@ pub fn camera_control(
         let zoom = 1.0 + scroll_event.y * 0.1;
         let current_scale = transform.scale.x;
         let new_scale = (current_scale * zoom).clamp(0.1, 5.0);
-        info!("缩放: {} -> {}", current_scale, new_scale);
         transform.scale = Vec3::splat(new_scale);
     }
 }
