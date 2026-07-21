@@ -105,8 +105,8 @@ pub struct SearchAlgorithmConfig {
     pub map: GameMap,
     /// 所有城池数据
     pub cities: Vec<City>,
-    /// 起始城池 ID 列表（玩家城池）
-    pub start_city_ids: Vec<u32>,
+    /// 起始城池 ID（玩家城池）
+    pub start_city_id: u32,
     /// 目标城池 ID（敌方城池）
     pub target_city_id: u32,
 }
@@ -119,17 +119,20 @@ pub enum AlgorithmType {
     /// 多源贪心搜索算法（默认算法）
     #[default]
     MultiSourceGreedy,
+    /// 精准搜索算法（基于动态规划的最优解搜索）
+    PreciseSearch,
 }
 
 /// 获取所有可用算法类型列表（用于 UI 下拉框）
 pub fn get_all_algorithm_types() -> Vec<AlgorithmType> {
-    vec![AlgorithmType::MultiSourceGreedy]
+    vec![AlgorithmType::MultiSourceGreedy, AlgorithmType::PreciseSearch]
 }
 
 /// 获取算法类型的显示名称（用于 UI 显示）
 pub fn get_algorithm_name(algo_type: AlgorithmType) -> &'static str {
     match algo_type {
         AlgorithmType::MultiSourceGreedy => "多源贪心搜索",
+        AlgorithmType::PreciseSearch => "精准搜索",
     }
 }
 
@@ -138,6 +141,9 @@ pub fn get_algorithm_description(algo_type: AlgorithmType) -> &'static str {
     match algo_type {
         AlgorithmType::MultiSourceGreedy => {
             "从玩家城池同时扩展，选择成本最低的方向。贪心策略，速度快但不一定找到最优解。"
+        }
+        AlgorithmType::PreciseSearch => {
+            "基于动态规划的最优解搜索，遍历状态空间找到最低成本方案。保证最优但状态空间较大时性能可能受限。"
         }
     }
 }
@@ -158,6 +164,9 @@ pub fn create_search_algorithm(
     match algo_type {
         AlgorithmType::MultiSourceGreedy => Some(Box::new(
             crate::search::algorithm::MultiSourceGreedySearch::new(config),
+        )),
+        AlgorithmType::PreciseSearch => Some(Box::new(
+            crate::search::precise_search::PreciseSearch::new(config),
         )),
     }
 }

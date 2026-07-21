@@ -100,7 +100,7 @@ pub fn handle_switch_mode(
                 let config = SearchAlgorithmConfig {
                     map: map_resource.map.clone(),
                     cities,
-                    start_city_ids: vec![start_id],
+                    start_city_id: start_id,
                     target_city_id: target_id,
                 };
 

@@ -20,6 +20,7 @@ use std::collections::HashMap;
 /// 
 /// 类型约束：
 /// - T: Eq + Hash + Clone（用于 HashMap 的 key）
+#[derive(Clone, Debug)]
 pub struct UnionFind<T: Eq + std::hash::Hash + Clone> {
     /// 父节点映射（元素 -> 其父节点）
     parent: HashMap<T, T>,

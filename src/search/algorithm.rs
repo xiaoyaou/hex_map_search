@@ -87,8 +87,8 @@ pub struct MultiSourceGreedySearch {
     map: GameMap,
     /// 所有城池数据（包含玩家城池和敌方城池）
     cities: Vec<City>,
-    /// 起始城池 ID 列表（玩家城池）
-    start_city_ids: Vec<u32>,
+    /// 起始城池 ID（玩家城池）
+    start_city_id: u32,
     /// 目标城池 ID（敌方城池）
     target_city_id: u32,
     /// 搜索状态（内部状态）
@@ -112,28 +112,26 @@ impl MultiSourceGreedySearch {
     pub fn new(config: SearchAlgorithmConfig) -> Self {
         let map = config.map;
         let cities = config.cities;
-        let start_city_ids = config.start_city_ids;
+        let start_city_id = config.start_city_id;
         let target_city_id = config.target_city_id;
         let mut visited = HashSet::new();
         let mut frontier = BinaryHeap::new();
         let mut frontier_set = HashSet::new();
         let mut initial_city_coords = HashSet::new();
 
-        for city_id in &start_city_ids {
-            if let Some(city) = cities.iter().find(|c| c.id == *city_id) {
-                for coord in &city.area {
-                    visited.insert(*coord);
-                    for neighbor in coord.neighbors() {
-                        if !visited.contains(&neighbor) && city.can_expand_to(&neighbor, &map) {
-                            let cost = city.expansion_cost();
-                            frontier.push(ExpansionCost {
-                                cost,
-                                coord: neighbor,
-                                city_id: *city_id,
-                                total_cost: cost,
-                            });
-                            frontier_set.insert(neighbor);
-                        }
+        if let Some(city) = cities.iter().find(|c| c.id == start_city_id) {
+            for coord in &city.area {
+                visited.insert(*coord);
+                for neighbor in coord.neighbors() {
+                    if !visited.contains(&neighbor) && city.can_expand_to(&neighbor, &map) {
+                        let cost = city.expansion_cost();
+                        frontier.push(ExpansionCost {
+                            cost,
+                            coord: neighbor,
+                            city_id: start_city_id,
+                            total_cost: cost,
+                        });
+                        frontier_set.insert(neighbor);
                     }
                 }
             }
@@ -153,7 +151,7 @@ impl MultiSourceGreedySearch {
         Self {
             map,
             cities,
-            start_city_ids,
+            start_city_id,
             target_city_id,
             state: SearchState {
                 visited,
@@ -356,12 +354,10 @@ impl MultiSourceGreedySearch {
     fn check_connectivity(&self) -> bool {
         let target_city = self.cities.iter().find(|c| c.id == self.target_city_id).unwrap();
 
-        for start_id in &self.start_city_ids {
-            if let Some(start_city) = self.cities.iter().find(|c| c.id == *start_id)
-                && start_city.is_adjacent(target_city) {
-                    return true;
-                }
-        }
+        if let Some(start_city) = self.cities.iter().find(|c| c.id == self.start_city_id)
+            && start_city.is_adjacent(target_city) {
+                return true;
+            }
 
         false
     }
@@ -452,21 +448,19 @@ impl SearchAlgorithm for MultiSourceGreedySearch {
         let mut frontier_set = HashSet::new();
         let mut initial_city_coords = HashSet::new();
 
-        for city_id in &self.start_city_ids {
-            if let Some(city) = original_cities.iter().find(|c| c.id == *city_id) {
-                for coord in &city.area {
-                    visited.insert(*coord);
-                    for neighbor in coord.neighbors() {
-                        if !visited.contains(&neighbor) && city.can_expand_to(&neighbor, &original_map) {
-                            let cost = city.expansion_cost();
-                            frontier.push(ExpansionCost {
-                                cost,
-                                coord: neighbor,
-                                city_id: *city_id,
-                                total_cost: cost,
-                            });
-                            frontier_set.insert(neighbor);
-                        }
+        if let Some(city) = original_cities.iter().find(|c| c.id == self.start_city_id) {
+            for coord in &city.area {
+                visited.insert(*coord);
+                for neighbor in coord.neighbors() {
+                    if !visited.contains(&neighbor) && city.can_expand_to(&neighbor, &original_map) {
+                        let cost = city.expansion_cost();
+                        frontier.push(ExpansionCost {
+                            cost,
+                            coord: neighbor,
+                            city_id: self.start_city_id,
+                            total_cost: cost,
+                        });
+                        frontier_set.insert(neighbor);
                     }
                 }
             }

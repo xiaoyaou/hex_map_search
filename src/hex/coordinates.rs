@@ -13,13 +13,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 /// 六边形轴向坐标
-/// 
+///
 /// 使用轴向坐标系统（Axial Coordinates），包含两个坐标分量：
 /// - q: 列坐标（水平方向）
 /// - r: 行坐标（倾斜方向）
-/// 
+///
 /// 第三个坐标 s 可通过 `s()` 方法计算：s = -q - r
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Ord, Hash, Serialize, Deserialize, Debug, PartialOrd)]
 pub struct HexCoord {
     /// 列坐标（水平方向）
     pub q: i32,
@@ -34,14 +34,14 @@ impl HexCoord {
     }
 
     /// 计算立方体坐标的第三个分量 s = -q - r
-    /// 
+    ///
     /// 在轴向坐标系统中，s 是隐式计算的，用于距离计算和立方体坐标转换。
     pub fn s(&self) -> i32 {
         -self.q - self.r
     }
 
     /// 计算两个六边形之间的距离（六边形格子数）
-    /// 
+    ///
     /// 使用立方体坐标距离公式：distance = (|q1-q2| + |r1-r2| + |s1-s2|) / 2
     /// 由于 s = -q - r，可以简化为当前实现。
     pub fn distance(&self, other: &Self) -> i32 {
@@ -52,25 +52,25 @@ impl HexCoord {
     }
 
     /// 获取当前坐标的6个相邻六边形坐标
-    /// 
+    ///
     /// 返回顺序：右、右上、左上、左、左下、右下（顺时针方向）
     pub fn neighbors(&self) -> [HexCoord; 6] {
         [
-            HexCoord::new(self.q + 1, self.r),       // 右
-            HexCoord::new(self.q + 1, self.r - 1),   // 右上
-            HexCoord::new(self.q, self.r - 1),       // 左上
-            HexCoord::new(self.q - 1, self.r),       // 左
-            HexCoord::new(self.q - 1, self.r + 1),   // 左下
-            HexCoord::new(self.q, self.r + 1),       // 右下
+            HexCoord::new(self.q + 1, self.r),     // 右
+            HexCoord::new(self.q + 1, self.r - 1), // 右上
+            HexCoord::new(self.q, self.r - 1),     // 左上
+            HexCoord::new(self.q - 1, self.r),     // 左
+            HexCoord::new(self.q - 1, self.r + 1), // 左下
+            HexCoord::new(self.q, self.r + 1),     // 右下
         ]
     }
 
     /// 将六边形坐标转换为像素坐标（平面直角坐标系）
-    /// 
+    ///
     /// 使用轴向坐标到像素的转换公式：
     /// - x = size * (3/2 * q)
     /// - y = size * (sqrt(3)/2 * q + sqrt(3) * r)
-    /// 
+    ///
     /// 参数：
     /// - size: 六边形的大小（顶点到中心的距离）
     pub fn to_pixel(&self, size: f32) -> (f32, f32) {
@@ -80,15 +80,15 @@ impl HexCoord {
     }
 
     /// 将像素坐标转换为六边形坐标（核心算法）
-    /// 
+    ///
     /// **关键算法**：使用立方体坐标四舍五入确保点击检测准确性
-    /// 
+    ///
     /// 转换步骤：
     /// 1. 将像素坐标转换为浮点轴向坐标 (q, r)
     /// 2. 计算第三个立方体坐标 s = -q - r
     /// 3. 分别对三个坐标取整得到 (rq, rr, rs)
     /// 4. 检查取整误差，修正误差最大的坐标以保持 q + r + s = 0
-    /// 
+    ///
     /// 参数：
     /// - x, y: 像素坐标
     /// - size: 六边形的大小
@@ -115,14 +115,14 @@ impl HexCoord {
     }
 
     /// 检查坐标是否在指定半径的地图范围内
-    /// 
+    ///
     /// 以原点 (0, 0) 为中心，检查当前坐标到中心的距离是否 <= radius
     pub fn is_valid(&self, radius: i32) -> bool {
         self.distance(&HexCoord::new(0, 0)) <= radius
     }
 
     /// 获取以指定中心为圆心、指定半径范围内的所有六边形坐标
-    /// 
+    ///
     /// 使用轴向坐标范围遍历：
     /// - q 从 -radius 到 radius
     /// - r 的范围取决于 q，确保 r 在有效的六边形范围内
@@ -139,7 +139,7 @@ impl HexCoord {
     }
 
     /// 获取以原点 (0, 0) 为中心、指定半径范围内的所有六边形坐标
-    /// 
+    ///
     /// 调用 `hex_range` 方法，中心为原点。
     pub fn all_hexes(radius: i32) -> Vec<HexCoord> {
         Self::hex_range(&HexCoord::new(0, 0), radius)
@@ -147,7 +147,7 @@ impl HexCoord {
 }
 
 /// 六边形网格管理器
-/// 
+///
 /// 封装六边形网格的核心参数和坐标转换逻辑，提供统一的网格操作接口。
 /// 预计算所有有效的六边形坐标，避免重复计算。
 #[derive(Clone)]
@@ -162,11 +162,11 @@ pub struct HexGrid {
 
 impl HexGrid {
     /// 创建新的六边形网格
-    /// 
+    ///
     /// 参数：
     /// - radius: 地图半径，决定地图中六边形格子的总数
     /// - hex_size: 六边形大小，用于坐标转换
-    /// 
+    ///
     /// **注意**：地图半径一旦确定，不应随意修改。根据项目规则，禁止擅自修改地图半径。
     pub fn new(radius: i32, hex_size: f32) -> Self {
         let hexes = HexCoord::all_hexes(radius);
@@ -188,21 +188,21 @@ impl HexGrid {
     }
 
     /// 获取所有有效的六边形坐标
-    /// 
+    ///
     /// 返回预计算的坐标列表，避免重复计算。
     pub fn hexes(&self) -> &[HexCoord] {
         &self.hexes
     }
 
     /// 将六边形坐标转换为像素坐标
-    /// 
+    ///
     /// 调用 HexCoord::to_pixel 方法，使用网格的 hex_size 参数。
     pub fn to_pixel(&self, coord: &HexCoord) -> (f32, f32) {
         coord.to_pixel(self.hex_size)
     }
 
     /// 将像素坐标转换为六边形坐标（带范围检查）
-    /// 
+    ///
     /// 与 HexCoord::from_pixel 不同，此方法会检查转换后的坐标是否在地图范围内。
     /// 如果坐标超出地图边界，返回 None。
     pub fn from_pixel(&self, x: f32, y: f32) -> Option<HexCoord> {
@@ -215,7 +215,7 @@ impl HexGrid {
     }
 
     /// 获取指定坐标的有效邻居（在地图范围内）
-    /// 
+    ///
     /// 调用 HexCoord::neighbors 获取所有邻居，然后过滤掉超出地图范围的坐标。
     pub fn get_neighbors(&self, coord: &HexCoord) -> Vec<HexCoord> {
         coord
@@ -227,9 +227,9 @@ impl HexGrid {
 }
 
 /// 获取六边形集合的边界坐标
-/// 
+///
 /// 边界定义：至少有一个邻居不在集合中的六边形。
-/// 
+///
 /// 应用场景：城池扩展时寻找可扩展的边界地块。
 pub fn get_boundary_hexes(hexes: &HashSet<HexCoord>) -> Vec<HexCoord> {
     let mut boundary = Vec::new();
