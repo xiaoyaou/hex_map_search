@@ -8,17 +8,14 @@ use bevy::sprite_render::ColorMaterial;
 use serde_json;
 use std::fs;
 
-use crate::city::manager::{City, CityManager, CityManagerResource, CityOwner};
+use crate::city::manager::{City, CityManager, CityManagerResource};
 use crate::game::state::{AppState, GameMode};
 use crate::hex::coordinates::HexGrid;
 use crate::map::data::{CitySaveData, GameMap, GameMapResource, SaveData};
 use crate::render::hex_mesh::HexEntity;
 use crate::render::materials::SharedMaterials;
 use crate::render::systems::render_map;
-use crate::search::interface::{
-    SearchAlgorithmConfig, SearchResource, create_search_algorithm, get_algorithm_name,
-};
-use crate::ui::systems::UiState;
+use crate::search::interface::SearchResource;
 
 pub fn setup(
     mut commands: Commands,
@@ -54,67 +51,21 @@ pub fn setup(
     );
 }
 
+/// 处理模式切换事件
+///
+/// 切换游戏模式（绘制/搜索），并清除搜索状态。
+/// 搜索算法的初始化由 `handle_search_init` 系统负责，在用户选择起始/目标城池后自动触发。
 pub fn handle_switch_mode(
     mut reader: MessageReader<crate::game::events::SwitchModeEvent>,
     mut app_state: ResMut<AppState>,
-    city_manager_resource: Res<CityManagerResource>,
-    map_resource: Res<GameMapResource>,
-    ui_state: Res<UiState>,
     mut search_resource: ResMut<SearchResource>,
 ) {
     for event in reader.read() {
         if event.to_search {
             info!("切换到搜索模式");
             app_state.set_mode(GameMode::Search);
-
-            let cities: Vec<City> = city_manager_resource
-                .manager
-                .cities()
-                .values()
-                .cloned()
-                .collect();
-
-            let start_city_id = ui_state.search_start_city_id;
-            let target_city_id = ui_state.search_target_city_id;
-
-            let start_city_id = start_city_id.or_else(|| {
-                cities
-                    .iter()
-                    .find(|c| c.owner == CityOwner::Player)
-                    .map(|c| c.id)
-            });
-            let target_city_id = target_city_id.or_else(|| {
-                cities
-                    .iter()
-                    .find(|c| c.owner == CityOwner::Enemy)
-                    .map(|c| c.id)
-            });
-
-            if let (Some(start_id), Some(target_id)) = (start_city_id, target_city_id) {
-                let algo_name = get_algorithm_name(ui_state.selected_algorithm);
-                info!(
-                    "初始化搜索: 算法={}, 起始城池={}, 目标城池={}",
-                    algo_name, start_id, target_id
-                );
-
-                let config = SearchAlgorithmConfig {
-                    map: map_resource.map.clone(),
-                    cities,
-                    start_city_id: start_id,
-                    target_city_id: target_id,
-                };
-
-                if let Some(search) = create_search_algorithm(ui_state.selected_algorithm, config) {
-                    search_resource.search = Some(search);
-                } else {
-                    warn!("搜索初始化失败: 无法创建算法实例");
-                }
-            } else {
-                warn!(
-                    "搜索初始化失败: 未选择或不存在起始城池={:?}, 目标城池={:?}",
-                    start_city_id, target_city_id
-                );
-            }
+            search_resource.search = None;
+            search_resource.auto_search = false;
         } else {
             info!("切换到绘制模式");
             app_state.set_mode(GameMode::Drawing);

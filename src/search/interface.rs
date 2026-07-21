@@ -171,24 +171,6 @@ pub fn create_search_algorithm(
     }
 }
 
-/// 从城池列表中筛选出所有玩家城池的 ID
-pub fn find_all_player_cities(cities: &[City]) -> Vec<u32> {
-    cities
-        .iter()
-        .filter(|c| c.owner == CityOwner::Player)
-        .map(|c| c.id)
-        .collect()
-}
-
-/// 从城池列表中筛选出所有敌方城池的 ID
-pub fn find_all_enemy_cities(cities: &[City]) -> Vec<u32> {
-    cities
-        .iter()
-        .filter(|c| c.owner == CityOwner::Enemy)
-        .map(|c| c.id)
-        .collect()
-}
-
 /// 搜索资源 - 管理搜索算法状态
 #[derive(Resource, Default)]
 pub struct SearchResource {

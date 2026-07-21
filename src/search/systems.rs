@@ -4,11 +4,84 @@
 
 use bevy::prelude::*;
 
+use crate::city::manager::City;
+use crate::game::state::AppState;
+use crate::map::data::GameMapResource;
 use crate::render::hex_mesh::HexEntity;
 use crate::render::materials::SharedMaterials;
 use crate::render::systems::{update_map_render, update_search_render};
-use crate::search::interface::SearchResource;
+use crate::search::interface::{
+    SearchAlgorithmConfig, SearchResource, create_search_algorithm, get_algorithm_name,
+};
 use crate::ui::systems::UiState;
+
+/// 搜索算法初始化系统
+///
+/// 在搜索模式下，自动检测起始/目标城池选择和算法变更，
+/// 在条件满足时自动创建或重建搜索算法实例。
+///
+/// **触发条件**：
+/// - 当前处于搜索模式
+/// - 起始城池和目标城池均已选择
+/// - 搜索算法尚未创建，或当前算法名称与 UI 选择的算法不一致
+pub fn handle_search_init(
+    ui_state: Res<UiState>,
+    app_state: Res<AppState>,
+    map_resource: Res<GameMapResource>,
+    city_manager_resource: Res<crate::city::manager::CityManagerResource>,
+    mut search_resource: ResMut<SearchResource>,
+) {
+    if !app_state.is_search_mode() {
+        return;
+    }
+
+    let start_id = match ui_state.search_start_city_id {
+        Some(id) => id,
+        None => {
+            search_resource.search = None;
+            return;
+        }
+    };
+    let target_id = match ui_state.search_target_city_id {
+        Some(id) => id,
+        None => {
+            search_resource.search = None;
+            return;
+        }
+    };
+
+    // 检查是否需要初始化/重建
+    let needs_init = match &search_resource.search {
+        None => true,
+        Some(existing) => existing.name() != get_algorithm_name(ui_state.selected_algorithm),
+    };
+
+    if needs_init {
+        let cities: Vec<City> = city_manager_resource
+            .manager
+            .cities()
+            .values()
+            .cloned()
+            .collect();
+
+        let config = SearchAlgorithmConfig {
+            map: map_resource.map.clone(),
+            cities,
+            start_city_id: start_id,
+            target_city_id: target_id,
+        };
+
+        if let Some(search) = create_search_algorithm(ui_state.selected_algorithm, config) {
+            info!(
+                "搜索初始化: 算法={}, 起始={}, 目标={}",
+                get_algorithm_name(ui_state.selected_algorithm),
+                start_id,
+                target_id
+            );
+            search_resource.search = Some(search);
+        }
+    }
+}
 
 pub fn handle_search_step(
     mut reader: MessageReader<crate::game::events::SearchStepEvent>,

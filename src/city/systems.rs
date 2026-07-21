@@ -21,7 +21,7 @@ pub fn handle_hex_click(
     mut city_manager_resource: ResMut<CityManagerResource>,
     mut query: Query<(
         &HexEntity,
-        &mut bevy::sprite_render::MeshMaterial2d<ColorMaterial>,
+        &mut MeshMaterial2d<ColorMaterial>,
     )>,
     shared_materials: Res<SharedMaterials>,
 ) {

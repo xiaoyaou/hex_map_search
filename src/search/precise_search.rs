@@ -8,6 +8,8 @@
 //! - 确保搜索结果满足：起始城池 -> 玩家城池连通域 -> 目标城池
 
 use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 use crate::city::manager::{City, CityOwner};
 use crate::hex::coordinates::HexCoord;
@@ -21,6 +23,8 @@ struct SearchState {
     visited: HashSet<HexCoord>,
     frontier: HashSet<HexCoord>,
     parent_map: HashMap<HexCoord, (HexCoord, u32)>,
+    /// 跨城池桥接：当两个城池因扩张而连通时，记录对方城池的原始地块到扩张地块的桥接
+    bridge_map: HashMap<HexCoord, (HexCoord, u32)>,
     initial_city_coords: HashSet<HexCoord>,
     expansions: Vec<ExpansionStep>,
     total_cost: u32,
@@ -28,16 +32,77 @@ struct SearchState {
     city_union_find: UnionFind<u32>,
 }
 
+/// DP 状态键
+///
+/// 使用城池中心坐标和区域哈希值来唯一标识状态。
+/// 相比仅使用 `(center, size)`，增加了区域形状的哈希，
+/// 避免不同形状但相同规模的城池被错误地视为等价状态。
+/// 
+/// 同时包含城池连通性哈希，避免不同连通分量结构的状态被错误剪枝。
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct StateKey {
-    city_states: Vec<(HexCoord, usize)>,
+    city_states: Vec<(HexCoord, u64)>,
+    /// 城池连通性哈希（基于并查集的连通分量），确保不同连通结构的状态不会被 DP 错误剪枝
+    connectivity_hash: u64,
 }
 
 impl StateKey {
     fn from_cities(cities: &[City]) -> Self {
-        let mut city_states: Vec<(HexCoord, usize)> = cities.iter().map(|c| (c.center, c.size())).collect();
-        city_states.sort();
-        Self { city_states }
+        let mut city_states: Vec<(HexCoord, u64)> = cities
+            .iter()
+            .map(|c| {
+                // 对城池区域排序后哈希，确保相同形状产生相同哈希值
+                let mut area: Vec<HexCoord> = c.area.iter().cloned().collect();
+                area.sort();
+                let mut hasher = DefaultHasher::new();
+                area.hash(&mut hasher);
+                (c.center, hasher.finish())
+            })
+            .collect();
+        city_states.sort_by_key(|(center, _)| *center);
+        Self { city_states, connectivity_hash: 0 }
+    }
+
+    fn from_cities_and_uf(cities: &[City], uf: &UnionFind<u32>) -> Self {
+        let mut key = Self::from_cities(cities);
+        // 克隆并查集以计算连通性哈希（connected 需要 &mut self 进行路径压缩）
+        let mut uf_clone = uf.clone();
+        key.connectivity_hash = Self::compute_connectivity_hash(cities, &mut uf_clone);
+        key
+    }
+
+    /// 计算城池连通性哈希：将己方城池按连通分量分组，排序后哈希
+    fn compute_connectivity_hash(cities: &[City], uf: &mut UnionFind<u32>) -> u64 {
+        use std::collections::HashSet;
+        let player_ids: Vec<u32> = cities
+            .iter()
+            .filter(|c| c.owner == CityOwner::Player)
+            .map(|c| c.id)
+            .collect();
+
+        let mut visited = HashSet::new();
+        let mut components: Vec<Vec<u32>> = Vec::new();
+
+        for &id in &player_ids {
+            if visited.contains(&id) {
+                continue;
+            }
+            let mut component: Vec<u32> = player_ids
+                .iter()
+                .filter(|&&other| uf.connected(&id, &other))
+                .cloned()
+                .collect();
+            component.sort();
+            for &cid in &component {
+                visited.insert(cid);
+            }
+            components.push(component);
+        }
+        components.sort();
+
+        let mut hasher = DefaultHasher::new();
+        components.hash(&mut hasher);
+        hasher.finish()
     }
 }
 
@@ -95,6 +160,7 @@ impl PreciseSearch {
             visited,
             frontier,
             parent_map: HashMap::new(),
+            bridge_map: HashMap::new(),
             initial_city_coords,
             expansions: Vec::new(),
             total_cost: 0,
@@ -103,7 +169,7 @@ impl PreciseSearch {
         };
 
         let mut dp_states = HashMap::new();
-        let initial_key = StateKey::from_cities(&initial_state.cities);
+        let initial_key = StateKey::from_cities_and_uf(&initial_state.cities, &initial_state.city_union_find);
         dp_states.insert(initial_key, 0);
 
         let mut priority_queue = BinaryHeap::new();
@@ -191,14 +257,27 @@ impl PreciseSearch {
         false
     }
 
-    fn update_city_connectivity(state: &mut SearchState, expanded_city_id: u32, new_coord: &HexCoord) {
+    fn update_city_connectivity(
+        state: &mut SearchState,
+        expanded_city_id: u32,
+        new_coord: &HexCoord,
+        original_cities: &[City],
+    ) {
         for city in &state.cities {
             if city.owner != CityOwner::Player || city.id == expanded_city_id {
                 continue;
             }
 
             if new_coord.neighbors().iter().any(|n| city.area.contains(n)) {
-                state.city_union_find.union(&expanded_city_id, &city.id);
+                if state.city_union_find.union(&expanded_city_id, &city.id) {
+                    // 记录跨城池桥接：为对方城池的所有原始地块记录桥接
+                    // 当 prune_to_path 回溯到对方城池的任意原始地块时，可通过桥接跳转到新扩张地块
+                    if let Some(original_city) = original_cities.iter().find(|c| c.id == city.id) {
+                        for original_coord in &original_city.area {
+                            state.bridge_map.entry(*original_coord).or_insert((*new_coord, expanded_city_id));
+                        }
+                    }
+                }
             }
         }
     }
@@ -241,9 +320,19 @@ impl PreciseSearch {
         let mut path_coords = Vec::new();
         let mut current_coord = connecting_coord;
 
+        // 使用 visited 集合防止桥接回溯中的无限循环
+        let mut backtrack_visited = HashSet::new();
         loop {
+            if !backtrack_visited.insert(current_coord) {
+                break; // 防止无限循环
+            }
             path_coords.push(current_coord);
 
+            // 优先检查桥接：当回溯经过对方城池的原始地块时，通过桥接跳转到扩张地块
+            if let Some(&(bridge_coord, _)) = self.current_state.bridge_map.get(&current_coord) {
+                current_coord = bridge_coord;
+                continue;
+            }
             match self.current_state.parent_map.get(&current_coord) {
                 Some(&(parent_coord, _)) => {
                     current_coord = parent_coord;
@@ -307,30 +396,35 @@ impl PreciseSearch {
     fn find_connecting_coord(&mut self) -> HexCoord {
         let target_city = self.current_state.cities.iter().find(|c| c.id == self.target_city_id).unwrap();
 
-        if let Some(city) = self.current_state.cities.iter().find(|c| self.start_city_id == c.id) {
-            if let Some(&coord) = city.area.iter().find(|coord| coord.neighbors().iter().any(|n| target_city.area.contains(n))) {
-                return coord;
-            }
-        }
-
+        // 遍历所有己方城池，找到同时满足以下条件的城池：
+        // 1. 与起始城池在同一连通分量中
+        // 2. 与目标敌方城池相邻
         for city in &self.current_state.cities {
             if city.owner != CityOwner::Player {
                 continue;
             }
 
-            let mut is_connected_to_start = false;
-            if self.current_state.city_union_find.connected(&self.start_city_id, &city.id) {
-                is_connected_to_start = true;
-                break;
+            if !self.current_state.city_union_find.connected(&self.start_city_id, &city.id) {
+                continue;
             }
 
-            if is_connected_to_start {
-                if let Some(&coord) = city.area.iter().find(|coord| coord.neighbors().iter().any(|n| target_city.area.contains(n))) {
-                    return coord;
-                }
+            // 优先选择有 parent_map 记录的地块（扩展地块），确保回溯路径可追溯
+            if let Some(&coord) = city.area.iter().find(|coord| {
+                coord.neighbors().iter().any(|n| target_city.area.contains(n))
+                    && self.current_state.parent_map.contains_key(coord)
+            }) {
+                return coord;
+            }
+
+            // 回退：选择任意与目标相邻的地块（可能是原始地块，通过桥接回溯）
+            if let Some(&coord) = city.area.iter().find(|coord| {
+                coord.neighbors().iter().any(|n| target_city.area.contains(n))
+            }) {
+                return coord;
             }
         }
 
+        // 最终回退：返回最后一个扩展坐标
         self.current_state.expansions.last().map(|e| e.coord).unwrap_or(HexCoord::new(0, 0))
     }
 
@@ -352,7 +446,7 @@ impl PreciseSearch {
         while let Some(node) = self.priority_queue.pop() {
             let mut state = node.state;
 
-            let state_key = StateKey::from_cities(&state.cities);
+            let state_key = StateKey::from_cities_and_uf(&state.cities, &state.city_union_find);
             if let Some(&recorded_cost) = self.dp_states.get(&state_key) {
                 if node.total_cost > recorded_cost {
                     continue;
@@ -391,7 +485,7 @@ impl PreciseSearch {
                 new_state.parent_map.insert(target_coord, (parent_coord, city_id));
                 new_state.visited.insert(target_coord);
 
-                Self::update_city_connectivity(&mut new_state, city_id, &target_coord);
+                Self::update_city_connectivity(&mut new_state, city_id, &target_coord, &self.original_cities);
 
                 let new_city_ref = &new_state.cities[city_idx];
                 Self::update_frontier(&mut new_state.frontier, &new_state.visited, new_city_ref, &self.map);
@@ -408,7 +502,7 @@ impl PreciseSearch {
                 new_state.total_cost = new_total_cost;
                 new_state.current_city = city_id;
 
-                let new_state_key = StateKey::from_cities(&new_state.cities);
+                let new_state_key = StateKey::from_cities_and_uf(&new_state.cities, &new_state.city_union_find);
 
                 match self.dp_states.get(&new_state_key) {
                     Some(&existing_cost) => {
@@ -495,6 +589,7 @@ impl SearchAlgorithm for PreciseSearch {
             visited,
             frontier,
             parent_map: HashMap::new(),
+            bridge_map: HashMap::new(),
             initial_city_coords,
             expansions: Vec::new(),
             total_cost: 0,
@@ -503,7 +598,7 @@ impl SearchAlgorithm for PreciseSearch {
         };
 
         let mut dp_states = HashMap::new();
-        let initial_key = StateKey::from_cities(&initial_state.cities);
+        let initial_key = StateKey::from_cities_and_uf(&initial_state.cities, &initial_state.city_union_find);
         dp_states.insert(initial_key, 0);
 
         let mut priority_queue = BinaryHeap::new();

@@ -38,7 +38,7 @@ use game::systems::{handle_load_map, handle_save_map, handle_switch_mode, setup}
 use input::systems::{camera_control, mouse_click_to_hex};
 use render::systems::update_city_highlights;
 use search::interface::SearchResource;
-use search::systems::{handle_search_auto, handle_search_reset, handle_search_step};
+use search::systems::{handle_search_auto, handle_search_init, handle_search_reset, handle_search_step};
 use ui::systems::{UiState, draw_ui};
 
 /// 程序入口 - 初始化 Bevy 应用并配置系统
@@ -73,11 +73,12 @@ fn main() {
         .add_systems(
             Update,
             (
-                handle_hex_click,       // 处理六边形点击事件
+                handle_hex_click,       // 处理六边形点击事件（绘制/搜索模式）
                 handle_switch_mode,     // 处理模式切换
                 handle_delete_city,     // 处理城池删除
                 handle_save_map,        // 处理地图保存
                 handle_load_map,        // 处理地图加载
+                handle_search_init,     // 搜索算法初始化（检测城池选择和算法变更）
                 handle_search_step,     // 处理单步搜索
                 handle_search_auto,     // 处理自动搜索
                 handle_search_reset,    // 处理搜索重置

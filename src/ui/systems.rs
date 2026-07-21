@@ -40,7 +40,7 @@ pub struct UiState {
     pub selected_city_id: Option<u32>,
     /// 当前选择的搜索算法类型
     pub selected_algorithm: AlgorithmType,
-    /// 搜索速度倍率 (0.1x - 2.0x)
+    /// 搜索速度倍率 (1x - 10x)
     pub search_speed: f32,
     /// 是否显示搜索结果
     pub show_search_result: bool,
@@ -213,7 +213,7 @@ pub fn draw_ui(
                 ui.separator();
 
                 ui.label(format!("Search Speed: {:.1}x", ui_state.search_speed));
-                ui.add(egui::Slider::new(&mut ui_state.search_speed, 0.1..=2.0));
+                ui.add(egui::Slider::new(&mut ui_state.search_speed, 1.0..=10.0));
 
                 if ui.button("Step Search").clicked() {
                     step_writer.write(SearchStepEvent);
